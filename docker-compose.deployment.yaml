@@ -39,6 +39,11 @@ services:
 
   worker:
     image: ${REGISTRY_URL:-192.168.0.110:5000}/my-konakore-worker:${WORKER_TAG:-latest}
+    labels:
+      doctor.expect: >-
+        Syncs posts from konachan. sync-recent runs every 48 minutes ("recent sync completed",
+        "remote posts synced"); range-backfill also about every 48 minutes ("range backfill window synced").
+        post-tags and embeddings logging idle is normal; matviews refresh every 10 minutes.
     restart: always
     depends_on:
       postgres:
