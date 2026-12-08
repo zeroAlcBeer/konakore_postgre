@@ -62,6 +62,18 @@ services:
       - ARIA2_SECRET=${ARIA2_SECRET:-}
       - DOWNLOAD_BASE_PATH=/wallpaper
 
+  # Keeps the konachan.com cf_clearance cookie fresh for the worker's range
+  # backfill (see cf-renew/cf_renew.py). Opt-in: `--profile konachan`.
+  cf-renew:
+    image: konakore_postgre_cf-renew:latest
+    build:
+      context: ./cf-renew
+    profiles: [konachan]
+    restart: unless-stopped
+    shm_size: 256m
+    volumes:
+      - cf_clearance:/data
+
   # 4. Frontend Service (React + Vite + Nginx)
   frontend:
     image: konakore_postgre_frontend:latest
@@ -83,3 +95,4 @@ services:
 
 volumes:
   postgres_data:
+  cf_clearance:
