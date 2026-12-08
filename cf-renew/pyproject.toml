@@ -1,0 +1,20 @@
+[project]
+name = "konakore-cf-renew"
+version = "1.0.0"
+description = "Keeps a valid konachan.com cf_clearance cookie for the worker"
+requires-python = ">=3.12"
+dependencies = [
+    "camoufox[geoip]>=0.5.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.uv]
+# A single module run in place, not an installable package.
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

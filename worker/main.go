@@ -50,8 +50,7 @@ type Config struct {
 	KonachanComBase      string
 	KonachanLogin        string
 	KonachanPasswordHash string
-	KonachanCFClearance  string
-	KonachanUserAgent    string
+	KonachanCFFile       string // JSON {cf_clearance, user_agent} written by cf-renew
 
 	RangeBackfillInterval     time.Duration
 	RangeBackfillTailInterval time.Duration
@@ -73,6 +72,7 @@ type Worker struct {
 	embeddingsRebuildLock sync.Mutex
 	alerter               *Alerter
 	familiesDirty         atomic.Bool // set by posts writers; see jobs_families.go
+	clearance             *clearanceSource
 }
 
 func main() {
@@ -109,6 +109,7 @@ func main() {
 		log:        logger,
 		httpClient: &http.Client{Timeout: cfg.HTTPClientTimeout},
 		alerter:    NewAlerter(cfg.AlertcenterURL, logger),
+		clearance:  newClearanceSource(cfg.KonachanCFFile),
 	}
 	worker.fileSync = NewFileSyncController(worker)
 
@@ -167,8 +168,7 @@ func loadConfig() Config {
 		KonachanComBase:      envString("KONACHAN_COM_BASE", "https://konachan.com"),
 		KonachanLogin:        envString("KONACHAN_LOGIN", ""),
 		KonachanPasswordHash: konachanPasswordHash(),
-		KonachanCFClearance:  envString("KONACHAN_CF_CLEARANCE", ""),
-		KonachanUserAgent:    envString("KONACHAN_USER_AGENT", ""),
+		KonachanCFFile:       envString("KONACHAN_CF_FILE", ""),
 
 		RangeBackfillInterval:     envDuration("RANGE_BACKFILL_INTERVAL", 48*time.Minute),
 		RangeBackfillTailInterval: envDuration("RANGE_BACKFILL_TAIL_INTERVAL", 48*time.Minute),

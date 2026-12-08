@@ -19,18 +19,18 @@ const rangeBackfillTaskID = "range-backfill"
 func (w *Worker) konachanComConfigured() bool {
 	return w.cfg.KonachanLogin != "" &&
 		w.cfg.KonachanPasswordHash != "" &&
-		w.cfg.KonachanCFClearance != "" &&
-		w.cfg.KonachanUserAgent != ""
+		w.clearance.configured()
 }
 
 // konachanComAuthFor returns the Cloudflare clearance cookie and its matching
 // User-Agent for a request to rawURL. Both are empty unless rawURL is on the
-// konachan.com host (or a subdomain) and a clearance is configured: the
+// konachan.com host (or a subdomain) and a clearance is available: the
 // cookie is scoped to that host and must never be sent anywhere else, and
 // Cloudflare rejects it when the User-Agent differs from the browser that
 // obtained it.
 func (w *Worker) konachanComAuthFor(rawURL string) (cookie, userAgent string) {
-	if w.cfg.KonachanCFClearance == "" || w.cfg.KonachanUserAgent == "" {
+	clearance, userAgent := w.clearance.get()
+	if clearance == "" || userAgent == "" {
 		return "", ""
 	}
 	target, err := url.Parse(rawURL)
@@ -46,12 +46,16 @@ func (w *Worker) konachanComAuthFor(rawURL string) (cookie, userAgent string) {
 	if baseHost == "" || (host != baseHost && !strings.HasSuffix(host, "."+baseHost)) {
 		return "", ""
 	}
-	return "cf_clearance=" + w.cfg.KonachanCFClearance, w.cfg.KonachanUserAgent
+	return "cf_clearance=" + clearance, userAgent
 }
 
 // newKonachanComRequest builds an authenticated konachan.com post.json request
 // that replays a browser cf_clearance cookie so Cloudflare lets it through.
 func (w *Worker) newKonachanComRequest(ctx context.Context, tags string, limit int64) (*http.Request, error) {
+	clearance, userAgent := w.clearance.get()
+	if clearance == "" || userAgent == "" {
+		return nil, fmt.Errorf("no cf_clearance yet: %s not written by cf-renew", w.cfg.KonachanCFFile)
+	}
 	q := url.Values{}
 	q.Set("limit", strconv.FormatInt(limit, 10))
 	if tags != "" {
@@ -68,8 +72,8 @@ func (w *Worker) newKonachanComRequest(ctx context.Context, tags string, limit i
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", w.cfg.KonachanUserAgent)
-	req.Header.Set("Cookie", "cf_clearance="+w.cfg.KonachanCFClearance)
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Cookie", "cf_clearance="+clearance)
 	req.Header.Set("Accept", "application/json")
 	return req, nil
 }
@@ -248,10 +252,10 @@ func (w *Worker) runRangeBackfillOnce(ctx context.Context) (caughtUp bool) {
 				Status:      "firing",
 				Message:     "konachan.com cf_clearance expired (HTTP 403)",
 				Context: map[string]string{
-					"task":       rangeBackfillTaskID,
-					"phase":      "fetch_window",
-					"run_id":     runID,
-					"window_low": fmt.Sprintf("%d", low),
+					"task":        rangeBackfillTaskID,
+					"phase":       "fetch_window",
+					"run_id":      runID,
+					"window_low":  fmt.Sprintf("%d", low),
 					"window_high": fmt.Sprintf("%d", high),
 				},
 			})

@@ -15,11 +15,13 @@ COMPOSE ?= docker compose
 API_SERVICE_NAME := api
 WORKER_SERVICE_NAME := worker
 FRONTEND_SERVICE_NAME := frontend
+CF_RENEW_SERVICE_NAME := cf-renew
 
 # Image names in your private registry
 API_IMAGE_NAME := my-konakore-api
 WORKER_IMAGE_NAME := my-konakore-worker
 FRONTEND_IMAGE_NAME := my-konakore-frontend
+CF_RENEW_IMAGE_NAME := my-konakore-cf-renew
 
 # Immutable tag derived from git HEAD.
 GIT_SHA := $(shell git rev-parse --short=12 HEAD 2>/dev/null)
@@ -31,6 +33,7 @@ PROJECT_NAME := $(shell basename $(CURDIR))
 LOCAL_API_IMAGE := $(PROJECT_NAME)_$(API_SERVICE_NAME)
 LOCAL_WORKER_IMAGE := $(PROJECT_NAME)_$(WORKER_SERVICE_NAME)
 LOCAL_FRONTEND_IMAGE := $(PROJECT_NAME)_$(FRONTEND_SERVICE_NAME)
+LOCAL_CF_RENEW_IMAGE := $(PROJECT_NAME)_$(CF_RENEW_SERVICE_NAME)
 
 
 # --- Local Development ---
@@ -112,10 +115,10 @@ test-frontend:
 
 
 # --- Deployment ---
-.PHONY: release-component release-api release-worker release-frontend release-all
+.PHONY: release-component release-api release-worker release-frontend release-cf-renew release-all
 
 # Build and publish one independently deployable component, tagged both
-# :latest and :$(GIT_SHA). Prefer the release-{api,worker,frontend} aliases
+# :latest and :$(GIT_SHA). Prefer the release-{api,worker,frontend,cf-renew} aliases
 # instead of calling this target directly.
 release-component:
 	@if [ -z "$(GIT_SHA)" ]; then echo "Error: not in a git repo"; exit 1; fi
@@ -128,6 +131,7 @@ release-component:
 		api)      LOCAL="$(LOCAL_API_IMAGE)";      REMOTE="$(API_IMAGE_NAME)" ;; \
 		worker)   LOCAL="$(LOCAL_WORKER_IMAGE)";   REMOTE="$(WORKER_IMAGE_NAME)" ;; \
 		frontend) LOCAL="$(LOCAL_FRONTEND_IMAGE)"; REMOTE="$(FRONTEND_IMAGE_NAME)" ;; \
+		cf-renew) LOCAL="$(LOCAL_CF_RENEW_IMAGE)"; REMOTE="$(CF_RENEW_IMAGE_NAME)" ;; \
 		*) echo "Error: unsupported COMPONENT=$(COMPONENT)"; exit 1 ;; \
 	esac; \
 	$(COMPOSE) build $(COMPONENT); \
@@ -136,7 +140,7 @@ release-component:
 	docker tag  "$$LOCAL:latest" "$(REGISTRY_URL)/$$REMOTE:$(GIT_SHA)"; \
 	docker push "$(REGISTRY_URL)/$$REMOTE:latest"; \
 	docker push "$(REGISTRY_URL)/$$REMOTE:$(GIT_SHA)"; \
-	TAG_VAR="$$(echo "$(COMPONENT)" | tr '[:lower:]' '[:upper:]')_TAG"; \
+	TAG_VAR="$$(echo "$(COMPONENT)" | tr '[:lower:]-' '[:upper:]_')_TAG"; \
 	echo "--> Next on pi: set $$TAG_VAR=$(GIT_SHA) in /opt/stacks/konakore_postgre/.env, then compose pull/up"
 
 release-api:
@@ -148,8 +152,11 @@ release-worker:
 release-frontend:
 	@$(MAKE) release-component COMPONENT=frontend --no-print-directory
 
+release-cf-renew:
+	@$(MAKE) release-component COMPONENT=cf-renew --no-print-directory
+
 # Release every component at the current git SHA
-release-all: release-api release-worker release-frontend
+release-all: release-api release-worker release-frontend release-cf-renew
 
 
 # --- Help ---

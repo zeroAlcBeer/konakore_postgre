@@ -2,16 +2,28 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
+// writeClearance writes a cf-renew style clearance file and returns its path.
+func writeClearance(t *testing.T, cookie, ua string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "clearance.json")
+	b, _ := json.Marshal(map[string]string{"cf_clearance": cookie, "user_agent": ua})
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func TestKonachanComAuthForScopesCookieToHost(t *testing.T) {
-	w := &Worker{cfg: Config{
-		KonachanComBase:     "https://konachan.com",
-		KonachanCFClearance: "clearance-value",
-		KonachanUserAgent:   "test-agent",
-	}}
+	w := &Worker{
+		cfg:       Config{KonachanComBase: "https://konachan.com"},
+		clearance: newClearanceSource(writeClearance(t, "clearance-value", "test-agent")),
+	}
 	cases := []struct {
 		url      string
 		wantAuth bool
@@ -34,7 +46,7 @@ func TestKonachanComAuthForScopesCookieToHost(t *testing.T) {
 		}
 	}
 
-	w.cfg.KonachanCFClearance = ""
+	w.clearance = newClearanceSource(filepath.Join(t.TempDir(), "missing.json"))
 	if cookie, ua := w.konachanComAuthFor("https://konachan.com/jpeg/x.jpg"); cookie != "" || ua != "" {
 		t.Errorf("without clearance got %q, %q", cookie, ua)
 	}

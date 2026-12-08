@@ -55,6 +55,14 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
 
+  cf-renew:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv run --group dev pytest -q
+        working-directory: cf-renew
+
   frontend:
     runs-on: ubuntu-latest
     steps:

@@ -51,7 +51,8 @@ services:
     ports:
       - '8090:8090'
     volumes:
-      - /mnt/hd1/Wallpaper:/wallpaper
+      - /opt/photofield/Wallpaper:/wallpaper
+      - cf_clearance:/run/cf:ro
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-konakore}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-secret}
@@ -64,13 +65,28 @@ services:
       - KONACHAN_LOGIN=${KONACHAN_LOGIN:-}
       - KONACHAN_PASSWORD=${KONACHAN_PASSWORD:-}
       - KONACHAN_PASSWORD_HASH=${KONACHAN_PASSWORD_HASH:-}
-      - KONACHAN_CF_CLEARANCE=${KONACHAN_CF_CLEARANCE:-}
-      - KONACHAN_USER_AGENT=${KONACHAN_USER_AGENT:-}
+      # cf_clearance + its User-Agent, kept fresh by cf-renew (never in .env)
+      - KONACHAN_CF_FILE=/run/cf/clearance.json
       - RANGE_BACKFILL_INTERVAL=${RANGE_BACKFILL_INTERVAL:-48m}
       - RANGE_BACKFILL_TAIL_INTERVAL=${RANGE_BACKFILL_TAIL_INTERVAL:-48m}
       - RANGE_BACKFILL_START_ID=${RANGE_BACKFILL_START_ID:-404000}
       - RANGE_BACKFILL_WINDOW=${RANGE_BACKFILL_WINDOW:-100}
-      - ALERTCENTER_URL=${ALERTCENTER_URL:-http://alertcenter:8088}
+      - ALERTCENTER_URL=${ALERTCENTER_URL:-http://192.168.0.110:8089}
+      - TZ=UTC
+
+  cf-renew:
+    image: ${REGISTRY_URL:-192.168.0.110:5000}/my-konakore-cf-renew:${CF_RENEW_TAG:-latest}
+    labels:
+      doctor.expect: >-
+        Checks the konachan.com cf_clearance cookie once a day ("valid, age Nd") and solves a new
+        one with headless Camoufox when it is rejected or 6 days old ("renewed"). One log line a
+        day is normal; "renew failed" is not.
+    restart: unless-stopped
+    shm_size: 256m  # Firefox needs more than Docker's 64 MB /dev/shm
+    volumes:
+      - cf_clearance:/data
+    environment:
+      - ALERTCENTER_URL=${ALERTCENTER_URL:-http://192.168.0.110:8089}
       - TZ=UTC
 
   frontend:
@@ -95,3 +111,4 @@ volumes:
     external: true
     name: konakore-postgres_postgres_data
   nginx_cache:
+  cf_clearance:  # {cf_clearance, user_agent, solved_at}, written by cf-renew
