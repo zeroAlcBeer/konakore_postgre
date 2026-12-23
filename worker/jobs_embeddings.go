@@ -117,43 +117,6 @@ func formatSparseVec(entries []sparseEntry, dim int) string {
 	return b.String()
 }
 
-func parseSparseVec(s string) ([]sparseEntry, int, error) {
-	slash := strings.LastIndexByte(s, '/')
-	if slash < 0 {
-		return nil, 0, fmt.Errorf("invalid sparsevec: %q", s)
-	}
-	dim, err := strconv.Atoi(strings.TrimSpace(s[slash+1:]))
-	if err != nil {
-		return nil, 0, err
-	}
-	body := strings.TrimSpace(s[:slash])
-	if !strings.HasPrefix(body, "{") || !strings.HasSuffix(body, "}") {
-		return nil, 0, fmt.Errorf("invalid sparsevec body: %q", body)
-	}
-	body = body[1 : len(body)-1]
-	if strings.TrimSpace(body) == "" {
-		return nil, dim, nil
-	}
-	parts := strings.Split(body, ",")
-	entries := make([]sparseEntry, 0, len(parts))
-	for _, p := range parts {
-		colon := strings.IndexByte(p, ':')
-		if colon < 0 {
-			return nil, 0, fmt.Errorf("invalid pair: %q", p)
-		}
-		idx, err := strconv.Atoi(strings.TrimSpace(p[:colon]))
-		if err != nil {
-			return nil, 0, err
-		}
-		v, err := strconv.ParseFloat(strings.TrimSpace(p[colon+1:]), 64)
-		if err != nil {
-			return nil, 0, err
-		}
-		entries = append(entries, sparseEntry{Index: idx, Value: v})
-	}
-	return entries, dim, nil
-}
-
 func normalizeSparse(entries []sparseEntry) []sparseEntry {
 	var sum float64
 	for _, e := range entries {
@@ -200,7 +163,7 @@ func (w *Worker) computePostEmbedding(ctx context.Context, postID int64, vocab *
 	}
 	if len(entries) == 0 {
 		// Post has no embeddable tags. Store empty sparsevec to skip future
-		// retries; similarity to any profile will be 0.
+		// retries; its similarity is NULL (api/knn.py).
 		return formatSparseVec(nil, embeddingDim), nil
 	}
 	entries = normalizeSparse(entries)
@@ -451,13 +414,6 @@ func (w *Worker) runEmbeddingsRebuild(ctx context.Context) error {
 		}
 	}
 
-	markStep("user_profile", total, total)
-	log.Info("rebuilding user profile", "event", "profile_rebuild_start")
-	if err := w.rebuildUserProfile(ctx); err != nil {
-		w.markTaskError(ctx, def, "stopped", rid, "rebuild_profile", err)
-		return err
-	}
-
 	completedAt := time.Now().UTC()
 	_ = w.store.UpdateTask(ctx, TaskSnapshot{
 		ID: def.ID, Name: def.Name, Type: def.Type, Category: def.Category,
@@ -628,78 +584,4 @@ func (w *Worker) rebuildVocabulary(ctx context.Context) (newAdded, deactivated i
 		return 0, 0, err
 	}
 	return newAdded, deactivated, nil
-}
-
-// rebuildUserProfile computes user_profile from scratch as the L2-normalized
-// mean of all liked posts' embeddings. Called by both the rebuild task and
-// the like/unlike HTTP endpoint — full recompute avoids floating-point drift.
-func (w *Worker) rebuildUserProfile(ctx context.Context) error {
-	rows, err := w.db.QueryContext(ctx,
-		`SELECT d.tag_embedding::text
-		 FROM post_likes l
-		 JOIN post_derived d ON d.post_id = l.post_id
-		 WHERE d.tag_embedding IS NOT NULL`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	sum := make(map[int]float64)
-	count := 0
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return err
-		}
-		entries, _, err := parseSparseVec(s)
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			sum[e.Index] += e.Value
-		}
-		count++
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	if count == 0 {
-		_, err := w.db.ExecContext(ctx,
-			`UPDATE user_profile SET embedding = NULL, liked_count = 0, updated_at = NOW() WHERE id = 1`)
-		return err
-	}
-
-	entries := make([]sparseEntry, 0, len(sum))
-	inv := 1.0 / float64(count)
-	for idx, v := range sum {
-		entries = append(entries, sparseEntry{Index: idx, Value: v * inv})
-	}
-	entries = normalizeSparse(entries)
-	lit := formatSparseVec(entries, embeddingDim)
-
-	_, err = w.db.ExecContext(ctx,
-		`UPDATE user_profile
-		 SET embedding = $1::sparsevec, liked_count = $2, updated_at = NOW()
-		 WHERE id = 1`, lit, count)
-	return err
-}
-
-// updateUserProfileForLike is invoked by the API on every like/unlike.
-// If the post has no embedding yet, the profile cannot change — defer until
-// the continuous worker fills it in (no-op here, returns nil).
-func (w *Worker) updateUserProfileForLike(ctx context.Context, postID int64) error {
-	var hasEmbedding bool
-	err := w.db.QueryRowContext(ctx,
-		`SELECT tag_embedding IS NOT NULL FROM post_derived WHERE post_id = $1`, postID).Scan(&hasEmbedding)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !hasEmbedding {
-		return nil
-	}
-	return w.rebuildUserProfile(ctx)
 }

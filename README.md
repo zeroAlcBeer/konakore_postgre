@@ -10,7 +10,7 @@ tag-embedding-based similarity scoring (pgvector).
 |------------|------------------------------|----------------------------------------------------------------------|
 | `postgres` | pgvector/pgvector:pg14       | Single source of truth: posts, tags, task state, sparse tag embeddings |
 | `api`      | Python / FastAPI             | REST API (`/v1/*`, Google AIP style) consumed by the frontend         |
-| `worker`   | Go                           | Scheduled konachan sync, aria2 file downloads, embedding + user-profile vectors; HTTP control plane on `:8090` |
+| `worker`   | Go                           | Scheduled konachan sync, aria2 file downloads, tag embedding vectors; HTTP control plane on `:8090` |
 | `frontend` | React + Vite, served by nginx | Gallery UI; nginx also proxies `/api/` → api and `/konachan-proxy/` → konachan.net |
 
 The api triggers the worker over HTTP (fire-and-forget); everything else

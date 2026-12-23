@@ -14,7 +14,7 @@ function sortPosts(posts, sortOption) {
         // after it. Re-sorting by id would scatter a family's members.
         return 0;
       case 'similarity':
-        // post.similarity comes from the API (cosine to user profile).
+        // post.similarity comes from the API (KNN-10 to the liked posts).
         // null (post not embedded yet) sorts to the bottom.
         return (b.similarity ?? 0) - (a.similarity ?? 0);
       case 'file_size':

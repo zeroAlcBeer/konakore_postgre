@@ -1,5 +1,11 @@
 # pgvector Tag-based Recommendation Design
 
+> **Status.** Layers 1 and 2 (vocabulary, post embeddings) are current. The
+> user profile (Layer 3) and the query-time cosine to it were replaced by
+> KNN-10 to the liked posts, scored in the API: see
+> [Layer 3](#layer-3-liked-posts-cached-in-the-api) and `api/knn.py`. The
+> sections below on computing and updating `user_profile` are history.
+
 ## Background
 
 The current system uses a TF-IDF SUM scoring approach to rank posts by relevance
@@ -189,34 +195,31 @@ vec = vec / ||vec||      # L2-normalize to unit vector
 This vector is **objective** — it only depends on what tags the post has.
 A post with 30 tags will have ~30 non-zero dimensions out of N (very sparse).
 
-### Layer 3: user profile (offline, incremental on like/unlike)
+### Layer 3: liked posts, cached in the API
 
-```
-user_profile = average(all liked posts' tag_embedding vectors)
-user_profile = user_profile / ||user_profile||    # re-normalize
-```
-
-This vector is **subjective** — it reflects what the user likes.
-TF information (how often a tag appears across liked posts) is implicitly
-encoded: if 50 out of 100 liked posts contain `artist:X`, that dimension
-will be large in the averaged profile.
+The API keeps every liked post's embedding in memory and reloads them when
+`likes_version` changes; triggers bump it when the liked set or a liked
+post's embedding changes (`worker/migrations/014_likes_version.sql`).
 
 ### Query-time scoring
 
-```
-similarity = cosine(user_profile, post.tag_embedding)
-           = dot(A, B)          # both are unit vectors, so cosine = dot product
-```
+KNN-10, defined in `api/knn.py`: the mean of a post's 10 highest per-family
+cosines to the liked posts (liked posts in its own family excluded), padded
+with zeros. One sparse matrix product per page.
 
-No additional formula. One dot product per post.
+It replaced `cosine(user_profile, post.tag_embedding)`, where `user_profile`
+was the normalized mean of the liked embeddings. A mean blurs separate
+tastes into one direction; in a replay of the like history, browsing the
+first 20 of every 100 families found about twice as many liked families with
+KNN-10 as with the mean profile.
 
 ### Comparison with current TF-IDF
 
 | | Current TF-IDF | pgvector |
 |---|---|---|
 | Per-tag value | `(1 + ln(tf)) × ln(N/df) × type_weight` | `ln(N/df) × type_weight` |
-| Where tf lives | Mixed into per-tag weight | Implicit in user_profile (averaged liked embeddings) |
-| Scoring | SUM (absolute overlap) | cosine (directional alignment) |
+| Where tf lives | Mixed into per-tag weight | Implicit in how many liked families match (KNN-10) |
+| Scoring | SUM (absolute overlap) | cosine per liked post, KNN-10 (directional alignment) |
 | Tag-count bias | Yes (more tags → higher score) | No (L2-normalized) |
 
 ---
