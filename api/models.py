@@ -20,7 +20,7 @@ class Post(BaseModel):
     update_time: datetime = Field(..., description="Last sync timestamp")
     similarity: Optional[float] = Field(
         default=None,
-        description="Cosine similarity between this post's tag embedding and the user profile, in [0,1]. NULL when either side has no embedding.",
+        description="KNN-10 similarity to the liked posts, in [0,1]: the mean of the 10 highest per-family tag-embedding cosines to liked families other than this post's own, padded with zeros. NULL when this post has no (or an empty) embedding or nothing is liked.",
     )
     family_id: Optional[int] = Field(
         default=None,

@@ -14,27 +14,25 @@ the id alone (tag, id range) run far faster over the narrow post_derived.
 The filter is applied to members, so a partially matching family shows only
 its matching members.
 """
+import knn
+
 
 # Liked filters for the templates below; likes live in post_likes.
 LIKED_MATCH = "EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = {id})"
 NOT_LIKED_MATCH = "NOT " + LIKED_MATCH
 
-SIMILARITY_EXPR = """
-    CASE WHEN d.tag_embedding IS NOT NULL AND up.embedding IS NOT NULL
-         THEN NULLIF(1 - (d.tag_embedding <=> up.embedding), 'NaN'::float8)
-         ELSE NULL
-    END AS similarity"""
-
+# Similarity is scored in Python (knn.attach_similarity) from the embedding.
+EMBEDDING_EXPR = "d.tag_embedding::text AS tag_embedding"
 NO_SIMILARITY_EXPR = "NULL::float8 AS similarity"
 
 
 def post_columns(with_similarity: bool = True) -> str:
     """
-    Select list for one API post row. Expects aliases p (posts), d
-    (post_derived, may be LEFT JOINed) and up (user_profile) in scope;
-    column names match what models.db_post_to_api reads.
+    Select list for one API post row. Expects aliases p (posts) and d
+    (post_derived, may be LEFT JOINed) in scope; column names match what
+    models.db_post_to_api reads once knn.attach_similarity has run.
     """
-    similarity = SIMILARITY_EXPR if with_similarity else NO_SIMILARITY_EXPR
+    similarity = EMBEDDING_EXPR if with_similarity else NO_SIMILARITY_EXPR
     return (
         "p.id, p.raw_data, p.last_synced_at, d.family_id, "
         "COALESCE(d.is_processed, FALSE) AS is_processed, "
@@ -57,10 +55,9 @@ def fetch_all_families_page(cur, limit: int, offset: int):
         FROM heads h
         JOIN post_derived d ON d.family_id = h.family_id
         JOIN posts p ON p.id = d.post_id
-        LEFT JOIN user_profile up ON up.id = 1
         ORDER BY h.head_id DESC, p.id DESC
     """, (limit, offset))
-    return cur.fetchall()
+    return knn.attach_similarity(cur, cur.fetchall())
 
 
 def estimate_all_families_count(cur) -> int:
@@ -115,11 +112,11 @@ def fetch_filtered_families_page(cur, match: str, params: tuple, limit: int, off
         FROM heads h
         JOIN post_derived d ON d.family_id = h.family_id
         JOIN posts p ON p.id = d.post_id
-        LEFT JOIN user_profile up ON up.id = 1
         WHERE {member_pred}
         ORDER BY h.head_id DESC, p.id DESC
     """, (*params, *params, limit, offset, *params))
-    return cur.fetchall()
+    rows = cur.fetchall()
+    return knn.attach_similarity(cur, rows) if with_similarity else rows
 
 
 def count_filtered_families(cur, match: str, params: tuple) -> int:

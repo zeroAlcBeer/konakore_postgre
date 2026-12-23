@@ -25,11 +25,12 @@ export const DEFAULT_EXCLUDED_POST_TAGS = [
 
 const EXCLUDED_POST_TAGS_STORAGE_KEY = 'konakore_excluded_post_tags_config';
 const RELEVANCE_FILTER_STORAGE_KEY = 'konakore_relevance_filter_config';
-// Bumped to 'cosine-v1' when threshold semantics switched from TF-IDF SUM
-// (unbounded) to cosine similarity ([0, 1]). On first load with a newer
-// version, any persisted threshold is reset to 0.
+// Bumped whenever the similarity the threshold applies to changes meaning:
+// 'cosine-v1' (TF-IDF SUM -> cosine to the mean profile), 'knn-v1' (-> KNN-10
+// to the liked posts, api/knn.py). On first load with a newer version, any
+// persisted threshold is reset to 0.
 const RELEVANCE_FILTER_VERSION_KEY = 'konakore_relevance_filter_version';
-const RELEVANCE_FILTER_VERSION = 'cosine-v1';
+const RELEVANCE_FILTER_VERSION = 'knn-v1';
 const TAGS_CACHE_KEY = 'konakore_tags_cache:v1';
 const TAG_INFO_CACHE_KEY = 'konakore_tag_info_cache:v1';
 
@@ -176,7 +177,7 @@ class TagManager {
 
   loadRelevanceFilterConfigFromStorage() {
     try {
-      // Migrate stale TF-IDF SUM thresholds (unbounded) to cosine ([0, 1]).
+      // A threshold saved for an older similarity means nothing now: reset it.
       const storedVersion = localStorage.getItem(RELEVANCE_FILTER_VERSION_KEY);
       if (storedVersion !== RELEVANCE_FILTER_VERSION) {
         localStorage.removeItem(RELEVANCE_FILTER_STORAGE_KEY);

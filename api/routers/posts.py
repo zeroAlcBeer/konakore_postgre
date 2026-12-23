@@ -11,7 +11,8 @@ from models import (
     GetPostResponse, ToggleLikeResponse,
     db_post_to_api
 )
-from utils import get_db_connection, trigger_file_sync, trigger_profile_update
+from utils import get_db_connection, trigger_file_sync
+import knn
 from families import (
     LIKED_MATCH, post_columns,
     fetch_all_families_page, estimate_all_families_count,
@@ -152,7 +153,6 @@ def get_post(post_id: int):
                 f"""SELECT {post_columns()}
                    FROM posts p
                    LEFT JOIN post_derived d ON d.post_id = p.id
-                   LEFT JOIN user_profile up ON up.id = 1
                    WHERE p.id = %s""",
                 (post_id,)
             )
@@ -160,7 +160,8 @@ def get_post(post_id: int):
             
             if not db_post:
                 raise HTTPException(status_code=404, detail=f"Post with id {post_id} not found")
-            
+
+            knn.attach_similarity(cur, [db_post])
             post = Post(**db_post_to_api(db_post))
             return GetPostResponse(post=post)
 
@@ -189,8 +190,6 @@ def like_post(post_id: int):
             was_already_liked = cur.fetchone() is None
             conn.commit()
             if not was_already_liked:
-                trigger_profile_update(post_id)
-
                 # Trigger file_sync service for newly liked post
                 trigger_success = trigger_file_sync("start")
                 if trigger_success:
@@ -224,8 +223,6 @@ def unlike_post(post_id: int):
             cur.execute("DELETE FROM post_likes WHERE post_id = %s RETURNING post_id", (post_id,))
             was_liked = cur.fetchone() is not None
             conn.commit()
-            if was_liked:
-                trigger_profile_update(post_id)
 
             return ToggleLikeResponse(
                 post_id=post_id,
