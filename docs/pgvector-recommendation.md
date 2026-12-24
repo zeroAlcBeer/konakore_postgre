@@ -4,7 +4,8 @@
 > user profile (Layer 3) and the query-time cosine to it were replaced by
 > KNN-10 to the liked posts, scored in the API: see
 > [Layer 3](#layer-3-liked-posts-cached-in-the-api) and `api/knn.py`. The
-> sections below on computing and updating `user_profile` are history.
+> sections below on computing and updating `user_profile` are history; the
+> table was dropped in migration 015.
 
 ## Background
 
